@@ -1,0 +1,170 @@
+================================================================================
+BIOLOGY TOPICALS STUDIO — FULL PROJECT OVERVIEW FOR AUDIT & REVIEW
+================================================================================
+Updated: 2026-12-11
+App Name (UI): Biology Topicals Studio
+Metadata Name: Biology Topical Studio (metadata.json)
+Primary Curriculum: Cambridge O Level Biology (5090)
+Stack: React 19 + TypeScript + Tailwind CSS v4 + Vite 8 + PDF.js (pdfjs-dist v6.5) +
+       vite-plugin-pwa (Workbox) + Express 4 (Node.js)
+
+--------------------------------------------------------------------------------
+1. PRODUCT PURPOSE & USER WORKFLOW
+--------------------------------------------------------------------------------
+Biology Topicals Studio is an installable Progressive Web App (PWA) and
+split-screen interactive past-paper PDF practice platform built specifically
+for Cambridge O Level Biology (5090) students preparing for Paper 1 (Multiple
+Choice) and Paper 2 (Theory / Structured), working both online and offline on
+desktop, Chromebook, and mobile browsers.
+
+Core Workflow:
+1. Passcode Gate (AccessGateScreen):
+   - Protects the app behind a shared student passcode (configured via
+     ACCESS_PASSCODE env var or first-user claim stored in /tmp).
+   - Optional "Keep me logged in" checkbox issues a 30-day persistent HttpOnly
+     cookie; leaving it unchecked issues an in-memory 24-hour Bearer token
+     only (session clears on page refresh/tab close).
+   - Offline PWA Fallback: Previously unlocked devices (`rememberMe` or active
+     24h entitlement stored locally in `biology_offline_auth_v1`) can launch
+     and study downloaded booklets seamlessly when completely offline. Locking /
+     signing out clears the offline entitlement immediately.
+2. Topic Library & Per-Topic Offline Downloads (StartScreen):
+   - Cambridge O Level Biology (5090) with Paper 1 (Multiple Choice) and Paper 2
+     (Theory / Structured), plus instant search across topics and syllabus
+     subsections.
+   - Displays local student progress stats:
+     - Paper 1: solved MCQs, correct count, and % completion bar.
+     - Paper 2: annotated page count, bookmarked pages, and green "Completed"
+       status once marked done.
+   - Per-Topic Offline Downloads (IndexedDB):
+     - Each chapter card has a "Download Offline" button.
+     - Clicking Download streams the PDF with live % progress and stores the
+       complete PDF bytes plus full Question Paper, Mark Scheme, Examiner
+       Report anchors, and MCQ answer keys atomically inside browser IndexedDB.
+     - Downloaded topics display a green "Downloaded · X MB" badge with a
+       "Remove" button to free storage, and appear in the Home "Offline
+       Downloads" quick section and the "Offline Downloads" topic-list filter.
+3. Split-Screen PDF Practice Workspace (SplitPdfWorkspace):
+   - Left Pane: Full intact Question Paper PDF starting from the Cover Page (Page 1).
+     - Paper 1 overlays interactive A/B/C/D option hotspots directly on the PDF
+       alongside question-level bookmark flags, live-check green/red feedback,
+       a collapsible study timer, and page/section jump controls.
+     - Paper 1 Auto-Next & Result Summary: In Paper 1 LIVE mode, selecting the
+       correct MCQ option automatically scrolls smoothly to the next question
+       (560ms delay); completing all MCQs in the booklet opens a Congratulations
+       & Result modal (Score, Accuracy %, Wrong count, Time, Review Wrong, Reset).
+     - Paper 2 defaults to Pen/Highlighter/Text Note/Eraser annotation tools with
+       cross-page Undo/Redo history stacks and optional dark-paper inversion.
+     - Paper 2 End-of-Paper Completion: At the end of the Paper 2 Question Paper,
+       a "Mark Completed" card lets students mark the booklet as Done (with an
+       Undo option), opens a completion summary dialog (annotated/bookmarked
+       pages), and displays a green "Completed" badge in the workspace & library.
+   - Right Pane:
+     - Paper 1 opens at a 71% QP / 29% Bubble Sheet default split ratio (unless
+       manually dragged; 56% stacked height on mobile). The Bubble Sheet syncs
+       to scroll & active question, filters by All / Wrong / Flagged, supports
+       one-click jump-to-question or switching to Mark Scheme / Examiner Report.
+     - Paper 2 defaults to a 52% / 48% split with synchronized Mark Scheme PDF,
+       Examiner Report tab, Auto-Sync toggle, intra-question proportional
+       tracking for tall answers, and manual page-offset calibration (-1/0/+1).
+   - Responsive Layouts & Mobile Aspect Integrity:
+     - Side-by-Side (resizable draggable split divider), Top/Bottom Stacked
+       (automatic default on narrow phones < 640px), and Single-Pane toggle.
+     - PdfPageView locks exact intrinsic PDF aspect ratios (preventing mobile
+       stretching), debounces canvas re-renders on zoom (75ms), and isolates
+       pinch-to-zoom / Ctrl-wheel zoom per pane.
+   - Full Focus Mode:
+     - Hides the outer application header for distraction-free study (via Header
+       button, Workspace toolbar button, or keyboard shortcuts `F` / `Esc`).
+
+--------------------------------------------------------------------------------
+2. CONTENT & DATASET SETUP (2016–2026)
+--------------------------------------------------------------------------------
+- Local Biology 5090 PDF Directories (38 units / 114 PDFs total):
+  - data/biology/paper1/U01_Cells ... U19_... (19 units)
+  - data/biology/paper2/U01_Cells ... U19_... (19 units)
+  - Each unit folder stores 3 separate PDFs:
+    - `1_Questions.pdf` (Question Paper + interactive MCQ hotspots)
+    - `2_Mark_Scheme.pdf` (Synced Mark Scheme / Answer Key)
+    - `3_Examiner_Report.pdf` (Synced Examiner Report commentary)
+- Client reads pre-indexed metadata via `src/data/bookletCatalog.json` +
+  `/api/booklets/:id` (`data/bundledBooklets.json`), and offline downloads save
+  all 3 PDFs atomically per unit into IndexedDB.
+
+--------------------------------------------------------------------------------
+3. REPOSITORY & FILE ARCHITECTURE
+--------------------------------------------------------------------------------
+/
+├── .env.example                Template for GEMINI_API_KEY, APP_URL,
+│                               ACCESS_PASSCODE, and SESSION_SECRET.
+├── index.html                  HTML shell, PWA meta tags, theme-color (#0E291E),
+│                               apple-touch-icon, Google Fonts, & OG metadata.
+├── metadata.json               AI Studio applet metadata (Biology Topical Studio).
+├── package.json                Runtime dep: express only. Client/PWA/build tools
+│                               in devDependencies (includes vite-plugin-pwa).
+├── server.ts                   Express server (port 3000) strictly scoped to Auth
+│                               Gate + Content/Static Delivery (zero student data):
+│                               auth gate, gzipped booklet metadata API, protected
+│                               local Biology PDF static route (/assets/biology),
+│                               & pre-gzipped SPA + PWA asset server.
+├── vite.config.ts              Vite 8 + React + Tailwind v4 + VitePWA (manifest +
+│                               Workbox app-shell precaching) + virtual PDF list.
+├── data/
+│   ├── bundledBooklets.json    Pre-indexed booklet metadata.
+│   └── biology/                O Level Biology 5090 PDFs (paper1/ & paper2/).
+├── public/
+│   ├── favicon.ico
+│   ├── pwa-192x192.png         Standard PWA app icon (192x192).
+│   ├── pwa-512x512.png         Standard PWA app icon (512x512).
+│   ├── pwa-maskable-512x512.png Adaptive safe-zone maskable icon (512x512).
+│   ├── apple-touch-icon.png    iOS Home Screen icon (180x180).
+│   └── assets/biology-logo.png Brand logo asset.
+└── src/
+    ├── main.tsx                React 19 root mount + Workbox SW registration.
+    ├── vite-env.d.ts           Vite client, PWA client, and virtual module types.
+    ├── index.css               Tailwind v4 entry + Forest & Parchment CSS tokens +
+    │                           PDF glare/inversion helpers + custom scrollbars.
+    ├── App.tsx                 Auth check (with offline unlock fallback), catalog
+    │                           init, online/offline status & header badge, PWA
+    │                           install button, parallel/offline-first booklet
+    │                           loading with % progress, Focus Mode shortcuts, and
+    │                           localStorage + IndexedDB state orchestration.
+    ├── types/
+    │   └── biology.ts          TypeScript interfaces (BookletCatalogItem, BookletData,
+    │                           BookletProgress incl. completed/completedAt, etc.).
+    ├── utils/
+    │   └── bookletUrl.ts       Deterministic ID mapping for bundled Biology PDFs.
+    ├── data/
+    │   └── bookletCatalog.json Catalog for StartScreen.
+    ├── hooks/
+    │   ├── useOnlineStatus.ts  Tracks navigator.onLine via online/offline events.
+    │   └── usePWAInstall.ts    Captures beforeinstallprompt, standalone state, and
+    │                           iOS Safari Add-to-Home-Screen guide trigger.
+    ├── services/
+    │   ├── pdfAuth.ts          Dependency-free in-memory Bearer token holder.
+    │   ├── pdfParser.ts        PDF.js wrapper, worker registration, 512 KB range
+    │   │                       chunks, document cache, and PdfLoadProgress pub/sub.
+    │   ├── pdfParserCore.ts    Client fallback parser for unindexed PDFs.
+    │   ├── offlineDownloads.ts Per-topic PDF streaming & storage manager for
+    │   │                       IndexedDB offline packs.
+    │   └── storage.ts          localStorage (biology_studio_v1) + IndexedDB v3
+    │                           (biology_studio_pdfs) managing stores:
+    │                           `uploaded_booklets`, `booklet_annotations`,
+    │                           `offline_packs`, and `offline_pack_meta`.
+    └── components/
+        ├── AccessGateScreen.tsx  Passcode unlock / first-time setup UI.
+        ├── PWAInstallButton.tsx  Header Install App button (hidden in standalone;
+        │                         opens 2-step guide modal on iOS Safari).
+        ├── StartScreen.tsx       Library hub, Offline Downloads section & filter,
+        │                         per-topic Download Offline / Downloaded / Remove
+        │                         controls, Paper 1 progress & Paper 2 Completed tags.
+        ├── SplitPdfWorkspace.tsx Split-pane workspace, scroll-sync, draggable split,
+        │                         Paper 1 auto-next & result modal, Paper 2 Mark
+        │                         Completed end card & modal, annotation tools, Focus.
+        ├── PdfPageView.tsx       IntersectionObserver virtualization, crisp aspect-
+        │                         locked canvas rendering, IndexedDB offline PDF
+        │                         resolution, MCQ hotspots, and text note pins.
+        ├── AnnotationCanvas.tsx  Normalized (0..1) pen/highlighter canvas & eraser.
+        └── BubbleSheetPanel.tsx  Synced MCQ bubble grid with filters, stats, and
+                                  completion "View Result" banner.
+================================================================================

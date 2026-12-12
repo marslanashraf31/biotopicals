@@ -1,0 +1,8 @@
+{
+  "name": "Biology Topical Studio",
+  "description": "Interactive practice studio for Cambridge O Level Biology 5090 Paper 1 and Paper 2 topical past-paper PDFs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
