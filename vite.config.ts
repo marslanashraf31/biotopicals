@@ -141,6 +141,13 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          if (process.env.VERCEL) {
+            const bioDir = path.resolve(__dirname, 'data/biology');
+            const distBioDir = path.resolve(distDir, 'assets/biology');
+            if (fs.existsSync(distDir) && fs.existsSync(bioDir)) {
+              fs.cpSync(bioDir, distBioDir, {recursive: true, force: true});
+            }
+          }
         },
       },
     ],

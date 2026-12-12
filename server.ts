@@ -14,8 +14,18 @@ const SESSION_COOKIE_NAME = 'biology_studio_session';
 const REMEMBER_MAX_AGE_SEC = 30 * 24 * 60 * 60; // 30 days
 const MEMORY_SESSION_MAX_AGE_SEC = 24 * 60 * 60; // 24 hours in JS memory
 
-const SESSION_SIGNING_KEY =
-  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_SIGNING_KEY = (() => {
+  const secret = (process.env.SESSION_SECRET || '').trim();
+  if (secret) return secret;
+  const envPass = (process.env.ACCESS_PASSCODE || '').trim();
+  if (envPass) {
+    return crypto
+      .createHash('sha256')
+      .update(`biology-studio-key:${envPass}`, 'utf8')
+      .digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
+})();
 
 interface StoredPasscodeHash {
   salt: string;
