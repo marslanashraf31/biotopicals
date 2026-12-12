@@ -121,6 +121,7 @@ export default function App() {
   const [stored, setStored] = useState<AppStoredProgress>(() => loadStoredProgress());
   const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [authConfigured, setAuthConfigured] = useState<boolean>(true);
+  const [authStatusWarning, setAuthStatusWarning] = useState<string | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
 
   const [catalog, setCatalog] = useState<BookletCatalogItem[]>(() => PREINDEXED_CATALOG);
@@ -202,27 +203,39 @@ export default function App() {
           credentials: 'include',
           cache: 'no-store',
         });
-        if (!resp.ok) throw new Error('Unable to verify session');
-        const data = (await resp.json()) as {
+        if (!resp.ok) {
+          throw new Error(`Authentication API returned HTTP ${resp.status}.`);
+        }
+        const raw = await resp.text();
+        const data = JSON.parse(raw) as {
           configured?: boolean;
           authenticated?: boolean;
           remembered?: boolean;
         };
         if (cancelled) return;
+        setAuthStatusWarning(null);
         setAuthConfigured(Boolean(data.configured));
         const authed = Boolean(data.authenticated);
         setIsAuthenticated(authed);
         if (authed) {
           saveOfflineAuthEntitlement(Boolean(data.remembered));
         }
-      } catch {
+      } catch (err: unknown) {
         if (!cancelled) {
           if (!navigator.onLine && hasOfflineAuthEntitlement()) {
+            setAuthStatusWarning(null);
             setAuthConfigured(true);
             setIsAuthenticated(true);
           } else {
             setAuthConfigured(true);
             setIsAuthenticated(false);
+            if (navigator.onLine) {
+              setAuthStatusWarning(
+                err instanceof Error
+                  ? `Auth status check failed (${err.message}). Verify /api/auth routes and environment variables.`
+                  : 'Auth status check failed. Verify /api/auth routes and environment variables.'
+              );
+            }
           }
         }
       } finally {
@@ -776,6 +789,7 @@ export default function App() {
     return (
       <AccessGateScreen
         configured={authConfigured}
+        statusWarning={authStatusWarning}
         onAuthenticated={handleAuthenticated}
       />
     );

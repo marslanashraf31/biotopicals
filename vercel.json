@@ -3,17 +3,14 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.ts": {
+    "api/auth/*.ts": {
+      "excludeFiles": "{data/biology/**,public/**}"
+    },
+    "api/booklets/[id].ts": {
       "includeFiles": "data/bundledBooklets.json",
-      "excludeFiles": "data/biology/**"
+      "excludeFiles": "{data/biology/**,public/**}"
     }
   },
-  "rewrites": [
-    {
-      "source": "/api/(.*)",
-      "destination": "/api/index.ts"
-    }
-  ],
   "headers": [
     {
       "source": "/assets/biology/(.*)",

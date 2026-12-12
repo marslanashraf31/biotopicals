@@ -1,18 +1,20 @@
 import crypto from 'crypto';
-import express from 'express';
 import fs from 'fs';
+import type { IncomingMessage, ServerResponse } from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const AUTH_HASH_PATH = '/tmp/biology_studio_access_hash.json';
-const SESSION_COOKIE_NAME = 'biology_studio_session';
-const REMEMBER_MAX_AGE_SEC = 30 * 24 * 60 * 60;
-const MEMORY_SESSION_MAX_AGE_SEC = 24 * 60 * 60;
+export const AUTH_HASH_PATH = '/tmp/biology_studio_access_hash.json';
+export const SESSION_COOKIE_NAME = 'biology_studio_session';
+export const REMEMBER_MAX_AGE_SEC = 30 * 24 * 60 * 60;
+export const MEMORY_SESSION_MAX_AGE_SEC = 24 * 60 * 60;
 
-function getSessionSigningKey(): string {
+const EPHEMERAL_RANDOM_KEY = crypto.randomBytes(32).toString('hex');
+
+export function getSessionSigningKey(): string {
   const secret = (process.env.SESSION_SECRET || '').trim();
   if (secret) return secret;
   const envPass = (process.env.ACCESS_PASSCODE || '').trim();
@@ -22,27 +24,41 @@ function getSessionSigningKey(): string {
       .update(`biology-studio-key:${envPass}`, 'utf8')
       .digest('hex');
   }
-  return crypto.randomBytes(32).toString('hex');
+  return EPHEMERAL_RANDOM_KEY;
 }
 
-const EPHEMERAL_FALLBACK_KEY = getSessionSigningKey();
-
-interface StoredPasscodeHash {
+export interface StoredPasscodeHash {
   salt: string;
   hash: string;
   claimedAt: number;
 }
 
-interface SessionPayload {
+export interface SessionPayload {
   iat: number;
   exp: number;
   remember: boolean;
   fp: string;
 }
 
+export type VercelReq = IncomingMessage & {
+  body?: unknown;
+  query?: Record<string, string | string[] | undefined>;
+};
+
 const loginAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
 
-function checkLoginRateLimit(ip: string): boolean {
+export function getClientIp(req: IncomingMessage): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  if (Array.isArray(fwd) && fwd[0]) {
+    return fwd[0].split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+export function checkLoginRateLimit(ip: string): boolean {
   const now = Date.now();
   if (loginAttemptsByIp.size > 500) {
     for (const [k, v] of loginAttemptsByIp.entries()) {
@@ -59,17 +75,17 @@ function checkLoginRateLimit(ip: string): boolean {
   return true;
 }
 
-function sha256Hex(value: string): string {
+export function sha256Hex(value: string): string {
   return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function timingSafeStrEqual(a: string, b: string): boolean {
+export function timingSafeStrEqual(a: string, b: string): boolean {
   const ha = crypto.createHash('sha256').update(a, 'utf8').digest();
   const hb = crypto.createHash('sha256').update(b, 'utf8').digest();
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function readClaimedPasscodeHash(): StoredPasscodeHash | null {
+export function readClaimedPasscodeHash(): StoredPasscodeHash | null {
   try {
     if (!fs.existsSync(AUTH_HASH_PATH)) return null;
     const raw = JSON.parse(fs.readFileSync(AUTH_HASH_PATH, 'utf8')) as Partial<StoredPasscodeHash>;
@@ -86,7 +102,7 @@ function readClaimedPasscodeHash(): StoredPasscodeHash | null {
   return null;
 }
 
-function getAuthState(): {
+export function getAuthState(): {
   configured: boolean;
   source: 'env' | 'claimed' | 'none';
   fingerprint: string;
@@ -110,7 +126,7 @@ function getAuthState(): {
   return { configured: false, source: 'none', fingerprint: '' };
 }
 
-function verifyPasscode(candidate: string): boolean {
+export function verifyPasscode(candidate: string): boolean {
   const envPass = (process.env.ACCESS_PASSCODE || '').trim();
   if (envPass.length > 0) {
     return timingSafeStrEqual(candidate, envPass);
@@ -123,7 +139,7 @@ function verifyPasscode(candidate: string): boolean {
   return crypto.timingSafeEqual(derived, expected);
 }
 
-function signSessionToken(remember: boolean, fingerprint: string): string {
+export function signSessionToken(remember: boolean, fingerprint: string): string {
   const nowSec = Math.floor(Date.now() / 1000);
   const maxAge = remember ? REMEMBER_MAX_AGE_SEC : MEMORY_SESSION_MAX_AGE_SEC;
   const payload: SessionPayload = {
@@ -134,13 +150,13 @@ function signSessionToken(remember: boolean, fingerprint: string): string {
   };
   const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto
-    .createHmac('sha256', EPHEMERAL_FALLBACK_KEY)
+    .createHmac('sha256', getSessionSigningKey())
     .update(encoded)
     .digest('base64url');
   return `${encoded}.${sig}`;
 }
 
-function verifySessionToken(token: string, expectedFingerprint: string): SessionPayload | null {
+export function verifySessionToken(token: string, expectedFingerprint: string): SessionPayload | null {
   if (!token || !expectedFingerprint) return null;
   const dotIdx = token.indexOf('.');
   if (dotIdx <= 0) return null;
@@ -149,7 +165,7 @@ function verifySessionToken(token: string, expectedFingerprint: string): Session
   if (!encoded || !sig) return null;
 
   const expectedSig = crypto
-    .createHmac('sha256', EPHEMERAL_FALLBACK_KEY)
+    .createHmac('sha256', getSessionSigningKey())
     .update(encoded)
     .digest('base64url');
 
@@ -183,7 +199,7 @@ function verifySessionToken(token: string, expectedFingerprint: string): Session
   }
 }
 
-function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   if (!cookieHeader) return out;
   for (const part of cookieHeader.split(';')) {
@@ -202,36 +218,55 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return out;
 }
 
-function extractRequestToken(req: express.Request): { token: string; source: 'bearer' | 'cookie' | 'none' } {
+export function extractRequestToken(req: IncomingMessage): {
+  token: string;
+  source: 'bearer' | 'cookie' | 'none';
+} {
   const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
   if (authHeader.startsWith('Bearer ')) {
     const bearer = authHeader.slice(7).trim();
     if (bearer) return { token: bearer, source: 'bearer' };
   }
-  const cookies = parseCookies(req.headers.cookie);
+  const cookieHeader = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
+  const cookies = parseCookies(cookieHeader);
   const cookieToken = cookies[SESSION_COOKIE_NAME];
   if (cookieToken) return { token: cookieToken, source: 'cookie' };
   return { token: '', source: 'none' };
 }
 
-function setSessionCookie(res: express.Response, token: string, maxAgeSec: number): void {
+function isHttpsRequest(req: IncomingMessage): boolean {
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https') {
+    return true;
+  }
+  return Boolean((req.socket as { encrypted?: boolean } | undefined)?.encrypted);
+}
+
+export function setSessionCookie(
+  req: IncomingMessage,
+  res: ServerResponse,
+  token: string,
+  maxAgeSec: number
+): void {
+  const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=Lax`
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly${secureFlag}; SameSite=Lax`
   );
 }
 
-function clearSessionCookie(res: express.Response): void {
+export function clearSessionCookie(req: IncomingMessage, res: ServerResponse): void {
+  const secureFlag = isHttpsRequest(req) ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly${secureFlag}; SameSite=Lax`
   );
 }
 
-function verifyMutationCsrf(req: express.Request): boolean {
+export function verifyMutationCsrf(req: IncomingMessage): boolean {
+  const fwdHost = req.headers['x-forwarded-host'];
   const expectedHost =
-    (typeof req.headers['x-forwarded-host'] === 'string' &&
-      req.headers['x-forwarded-host'].split(',')[0].trim()) ||
+    (typeof fwdHost === 'string' && fwdHost.split(',')[0].trim()) ||
     (typeof req.headers.host === 'string' && req.headers.host.trim()) ||
     '';
 
@@ -252,9 +287,49 @@ function verifyMutationCsrf(req: express.Request): boolean {
   return requestedWith.length > 0;
 }
 
+export async function readJsonBody(req: VercelReq): Promise<Record<string, unknown>> {
+  if (req.body !== undefined && req.body !== null) {
+    if (typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+      return req.body as Record<string, unknown>;
+    }
+    const str = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body);
+    try {
+      const parsed = JSON.parse(str);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buf.length;
+    if (total > 16 * 1024) {
+      throw new Error('Request body too large');
+    }
+    chunks.push(buf);
+  }
+  if (chunks.length === 0) return {};
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
+  const payload = JSON.stringify(body);
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(payload);
+}
+
 let cachedBookletsById: Map<string, string> | null = null;
 
-function getBookletsById(): Map<string, string> {
+export function getBookletsById(): Map<string, string> {
   if (cachedBookletsById) return cachedBookletsById;
   const map = new Map<string, string>();
   const candidates = [
@@ -277,149 +352,3 @@ function getBookletsById(): Map<string, string> {
   cachedBookletsById = map;
   return map;
 }
-
-const app = express();
-app.set('trust proxy', 1);
-
-app.use((req, res, next) => {
-  if (req.body !== undefined) {
-    next();
-    return;
-  }
-  express.json({ limit: '16kb' })(req, res, next);
-});
-
-const requireAuth: express.RequestHandler = (req, res, next) => {
-  const authState = getAuthState();
-  if (!authState.configured) {
-    res.status(401).json({ error: 'Access passcode not configured yet.' });
-    return;
-  }
-  const { token } = extractRequestToken(req);
-  const session = verifySessionToken(token, authState.fingerprint);
-  if (!session) {
-    res.status(401).json({ error: 'Authentication required.' });
-    return;
-  }
-  next();
-};
-
-app.get('/api/auth/status', (req, res) => {
-  const authState = getAuthState();
-  res.setHeader('Cache-Control', 'no-store');
-  if (!authState.configured) {
-    res.json({ configured: false, authenticated: false, remembered: false });
-    return;
-  }
-  const { token } = extractRequestToken(req);
-  const session = verifySessionToken(token, authState.fingerprint);
-  if (!session) {
-    res.json({ configured: true, authenticated: false, remembered: false });
-    return;
-  }
-  res.json({
-    configured: true,
-    authenticated: true,
-    remembered: session.remember,
-  });
-});
-
-app.post('/api/auth/setup', (req, res) => {
-  if (!verifyMutationCsrf(req)) {
-    res.status(403).json({ error: 'Invalid request origin.' });
-    return;
-  }
-  const authState = getAuthState();
-  if (authState.configured) {
-    res.status(409).json({ error: 'Access passcode is already configured.' });
-    return;
-  }
-
-  const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
-  const rememberMe = Boolean(req.body?.rememberMe);
-
-  if (passcode.length < 4 || passcode.length > 128) {
-    res.status(400).json({ error: 'Passcode must be between 4 and 128 characters.' });
-    return;
-  }
-
-  const salt = crypto.randomBytes(16).toString('hex');
-  const hash = crypto.scryptSync(passcode, salt, 64).toString('hex');
-  const record: StoredPasscodeHash = { salt, hash, claimedAt: Date.now() };
-
-  try {
-    fs.writeFileSync(AUTH_HASH_PATH, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
-  } catch {
-    res.status(409).json({ error: 'Access passcode was already claimed.' });
-    return;
-  }
-
-  const nextState = getAuthState();
-  const token = signSessionToken(rememberMe, nextState.fingerprint);
-  if (rememberMe) {
-    setSessionCookie(res, token, REMEMBER_MAX_AGE_SEC);
-  } else {
-    clearSessionCookie(res);
-  }
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, token, remembered: rememberMe });
-});
-
-app.post('/api/auth/login', (req, res) => {
-  if (!verifyMutationCsrf(req)) {
-    res.status(403).json({ error: 'Invalid request origin.' });
-    return;
-  }
-  const ip = req.ip || 'unknown';
-  if (!checkLoginRateLimit(ip)) {
-    res.status(429).json({ error: 'Too many attempts. Please wait a few minutes.' });
-    return;
-  }
-
-  const authState = getAuthState();
-  if (!authState.configured) {
-    res.status(400).json({ error: 'Access passcode is not configured yet.' });
-    return;
-  }
-
-  const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
-  const rememberMe = Boolean(req.body?.rememberMe);
-
-  if (!passcode || passcode.length > 128 || !verifyPasscode(passcode)) {
-    res.status(401).json({ error: 'Incorrect passcode. Please try again.' });
-    return;
-  }
-
-  const token = signSessionToken(rememberMe, authState.fingerprint);
-  if (rememberMe) {
-    setSessionCookie(res, token, REMEMBER_MAX_AGE_SEC);
-  } else {
-    clearSessionCookie(res);
-  }
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, token, remembered: rememberMe });
-});
-
-app.post('/api/auth/logout', (req, res) => {
-  if (!verifyMutationCsrf(req)) {
-    res.status(403).json({ error: 'Invalid request origin.' });
-    return;
-  }
-  clearSessionCookie(res);
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true });
-});
-
-app.get('/api/booklets/:id', requireAuth, (req, res) => {
-  const id = typeof req.params.id === 'string' ? req.params.id.trim() : '';
-  const json = getBookletsById().get(id);
-  if (!json) {
-    res.status(404).json({ error: 'Booklet metadata not found.' });
-    return;
-  }
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'private, max-age=3600');
-  res.send(json);
-});
-
-export default app;

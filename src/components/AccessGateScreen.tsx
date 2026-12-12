@@ -3,6 +3,7 @@ import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, Lock } from 'lucide-react';
 
 interface AccessGateScreenProps {
   configured: boolean;
+  statusWarning?: string | null;
   onAuthenticated: (token: string | null, rememberMe: boolean) => void;
 }
 
@@ -17,6 +18,7 @@ const BIOLOGY_TOPIC_TILES = [
 
 export const AccessGateScreen: React.FC<AccessGateScreenProps> = ({
   configured,
+  statusWarning = null,
   onAuthenticated,
 }) => {
   const [passcode, setPasscode] = useState<string>('');
@@ -62,13 +64,23 @@ export const AccessGateScreen: React.FC<AccessGateScreenProps> = ({
           rememberMe,
         }),
       });
-      const data = (await resp.json().catch(() => ({}))) as {
-        ok?: boolean;
-        token?: string;
-        error?: string;
-      };
+      const rawText = await resp.text();
+      let data: { ok?: boolean; token?: string; error?: string } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as { ok?: boolean; token?: string; error?: string };
+        } catch {
+          data = {};
+        }
+      }
       if (!resp.ok || !data.ok) {
-        setError(data.error || 'Unable to verify passcode.');
+        const fallbackMsg =
+          resp.status === 404
+            ? 'Authentication API returned 404 (not found). Please verify /api/auth routes are deployed.'
+            : resp.status >= 500
+              ? `Server error (${resp.status}) while verifying passcode.`
+              : `Unable to verify passcode (HTTP ${resp.status}).`;
+        setError(data.error || fallbackMsg);
         return;
       }
       setPasscode('');
@@ -226,9 +238,9 @@ export const AccessGateScreen: React.FC<AccessGateScreenProps> = ({
               </span>
             </label>
 
-            {error && (
+            {(error || statusWarning) && (
               <div className="rounded-lg border border-red-200 dark:border-red-900 bg-[#FEE2E2] dark:bg-red-950/40 px-3 py-2 text-xs font-medium text-[#DC2626] dark:text-red-300">
-                {error}
+                {error || statusWarning}
               </div>
             )}
 
