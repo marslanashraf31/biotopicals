@@ -5,7 +5,6 @@ import {
   AlertCircle,
   ArrowLeft,
   Loader2,
-  LogOut,
   Maximize2,
   Moon,
   RefreshCw,
@@ -13,7 +12,6 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { AccessGateScreen } from './components/AccessGateScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { StartScreen } from './components/StartScreen';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
@@ -24,14 +22,11 @@ import {
   removeBookletOffline,
   type OfflineDownloadProgress,
 } from './services/offlineDownloads';
-import { getPdfAuthToken, setPdfAuthToken } from './services/pdfAuth';
 import type { PdfLoadProgress } from './services/pdfParser';
 import {
-  clearOfflineAuthEntitlement,
   computeAnnotatedPagesMap,
   createEmptyBookletProgress,
   getBookletProgress,
-  hasOfflineAuthEntitlement,
   hasPendingOfflineSync,
   loadBookletAnnotationsFromIdb,
   loadCachedBundledBooklets,
@@ -41,7 +36,6 @@ import {
   recordMcqSelection,
   saveBookletAnnotationsToIdb,
   saveCachedBundledBooklets,
-  saveOfflineAuthEntitlement,
   saveStoredProgress,
   toggleFlaggedPage,
   toggleFlaggedQuestion,
@@ -119,10 +113,6 @@ async function parseWithConcurrency<T>(
 
 export default function App() {
   const [stored, setStored] = useState<AppStoredProgress>(() => loadStoredProgress());
-  const [authChecking, setAuthChecking] = useState<boolean>(true);
-  const [authConfigured, setAuthConfigured] = useState<boolean>(true);
-  const [authStatusWarning, setAuthStatusWarning] = useState<string | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
 
   const [catalog, setCatalog] = useState<BookletCatalogItem[]>(() => PREINDEXED_CATALOG);
   const [loadingLibrary, setLoadingLibrary] = useState<boolean>(false);
@@ -195,62 +185,8 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [isOnline, stored]);
 
+  // Hydrate catalog + silently prefetch heavy workspace modules on mount
   useEffect(() => {
-    let cancelled = false;
-    async function checkSession() {
-      try {
-        const resp = await fetch('/api/auth/status', {
-          credentials: 'include',
-          cache: 'no-store',
-        });
-        if (!resp.ok) {
-          throw new Error(`Authentication API returned HTTP ${resp.status}.`);
-        }
-        const raw = await resp.text();
-        const data = JSON.parse(raw) as {
-          configured?: boolean;
-          authenticated?: boolean;
-          remembered?: boolean;
-        };
-        if (cancelled) return;
-        setAuthStatusWarning(null);
-        setAuthConfigured(Boolean(data.configured));
-        const authed = Boolean(data.authenticated);
-        setIsAuthenticated(authed);
-        if (authed) {
-          saveOfflineAuthEntitlement(Boolean(data.remembered));
-        }
-      } catch (err: unknown) {
-        if (!cancelled) {
-          if (!navigator.onLine && hasOfflineAuthEntitlement()) {
-            setAuthStatusWarning(null);
-            setAuthConfigured(true);
-            setIsAuthenticated(true);
-          } else {
-            setAuthConfigured(true);
-            setIsAuthenticated(false);
-            if (navigator.onLine) {
-              setAuthStatusWarning(
-                err instanceof Error
-                  ? `Auth status check failed (${err.message}). Verify /api/auth routes and environment variables.`
-                  : 'Auth status check failed. Verify /api/auth routes and environment variables.'
-              );
-            }
-          }
-        }
-      } finally {
-        if (!cancelled) setAuthChecking(false);
-      }
-    }
-    checkSession();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOnline]);
-
-  // Hydrate catalog + silently prefetch heavy workspace modules once authenticated
-  useEffect(() => {
-    if (!isAuthenticated) return;
     let cancelled = false;
 
     void import('./components/SplitPdfWorkspace');
@@ -362,7 +298,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated]);
+  }, []);
 
   const activeCatalogItem = useMemo(
     () =>
@@ -412,7 +348,7 @@ export default function App() {
   // Load booklet details + stream/preload PDF document in parallel with real % progress
   useEffect(() => {
     const activeId = stored.activeBookletId;
-    if (!isAuthenticated || !activeId) {
+    if (!activeId) {
       setActiveBooklet(null);
       setPdfProgress(null);
       setPdfReady(false);
@@ -479,11 +415,7 @@ export default function App() {
           const cached = bookletDetailCacheRef.current.get(bookletId);
           if (cached) return cached;
 
-          const token = getPdfAuthToken();
-          const resp = await fetch(`/api/booklets/${encodeURIComponent(bookletId)}`, {
-            credentials: 'include',
-            headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-          });
+          const resp = await fetch(`/api/booklets/${encodeURIComponent(bookletId)}`);
           if (!resp.ok) {
             throw new Error(`Unable to load booklet metadata (${resp.status}).`);
           }
@@ -521,7 +453,7 @@ export default function App() {
       cancelled = true;
       if (unsubscribeProgress) unsubscribeProgress();
     };
-  }, [isAuthenticated, stored.activeBookletId, activeCatalogItem?.url, openAttempt]);
+  }, [stored.activeBookletId, activeCatalogItem?.url, openAttempt]);
 
   // Keyboard shortcuts for Full Focus Mode
   useEffect(() => {
@@ -731,38 +663,6 @@ export default function App() {
     });
   };
 
-  const handleAuthenticated = (token: string | null, rememberMe: boolean) => {
-    setPdfAuthToken(token);
-    saveOfflineAuthEntitlement(rememberMe);
-    setAuthConfigured(true);
-    setIsAuthenticated(true);
-  };
-
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-      });
-    } catch {
-      // ignore network failures on lock
-    }
-    clearOfflineAuthEntitlement();
-    setPdfAuthToken(null);
-    setFocusMode(false);
-    setStored((prev) => ({ ...prev, activeBookletId: null }));
-    try {
-      const pdfMod = await import('./services/pdfParser');
-      pdfMod.clearAllCachedPdfDocuments();
-    } catch {
-      // ignore if pdfParser was not loaded yet
-    }
-    setIsAuthenticated(false);
-  };
-
   const headerBooklet = activeBooklet ?? activeCatalogItem;
   const hideHeaderInFocus = Boolean(focusMode && isBookletOpenAndReady);
 
@@ -773,27 +673,6 @@ export default function App() {
     }
     return activeBooklet ? 12 : 5;
   }, [isOpeningBooklet, pdfProgress, activeBooklet]);
-
-  if (authChecking) {
-    return (
-      <div className="h-[100dvh] flex flex-col items-center justify-center gap-3 bg-[#F3EFE2] dark:bg-[#09130F] text-[#10281E] dark:text-[#F4F2EA]">
-        <Loader2 className="w-7 h-7 animate-spin text-[#18794E] dark:text-emerald-400" />
-        <p className="text-xs font-medium text-[#556259] dark:text-[#98A89D]">
-          Checking session...
-        </p>
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return (
-      <AccessGateScreen
-        configured={authConfigured}
-        statusWarning={authStatusWarning}
-        onAuthenticated={handleAuthenticated}
-      />
-    );
-  }
 
   return (
     <div className="h-[100dvh] flex flex-col bg-[#F3EFE2] dark:bg-[#09130F] text-[#10281E] dark:text-[#F4F2EA] overflow-hidden">
@@ -910,16 +789,6 @@ export default function App() {
               className="p-2 rounded-lg border border-[#DED9C6] dark:border-[#243D30] text-[#556259] dark:text-[#98A89D] hover:bg-[#F3EFE2] dark:hover:bg-[#16271E] hover:text-[#10281E] dark:hover:text-[#F4F2EA] transition-colors"
             >
               {stored.theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              title="Lock & sign out"
-              className="px-2.5 py-1.5 rounded-lg border border-[#DED9C6] dark:border-[#243D30] text-[#556259] dark:text-[#98A89D] hover:bg-[#F3EFE2] dark:hover:bg-[#16271E] hover:text-[#10281E] dark:hover:text-[#F4F2EA] text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Lock</span>
             </button>
           </div>
         </header>

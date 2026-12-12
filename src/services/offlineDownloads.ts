@@ -1,5 +1,4 @@
 import type { BookletCatalogItem, BookletData } from '../types/biology';
-import { getPdfAuthToken } from './pdfAuth';
 import { ensurePdfWorkerReady, evictCachedPdfDocument } from './pdfParser';
 import {
   deleteOfflinePackFromIdb,
@@ -16,19 +15,11 @@ export interface OfflineDownloadProgress {
   totalBytes: number;
 }
 
-function buildAuthHeaders(): HeadersInit | undefined {
-  const token = getPdfAuthToken();
-  return token ? { Authorization: `Bearer ${token}` } : undefined;
-}
-
 async function fetchPdfBufferWithProgress(
   url: string,
   onProgress?: (loadedBytes: number, totalBytes: number, percent: number) => void
 ): Promise<ArrayBuffer> {
-  const resp = await fetch(url, {
-    credentials: 'include',
-    headers: buildAuthHeaders(),
-  });
+  const resp = await fetch(url);
   if (!resp.ok) {
     throw new Error(`PDF download failed (${resp.status}).`);
   }
@@ -72,7 +63,7 @@ async function fetchPdfBufferWithProgress(
     String.fromCharCode(combined[0], combined[1], combined[2], combined[3], combined[4]) !==
       '%PDF-'
   ) {
-    throw new Error('Downloaded file is not a valid PDF. Please ensure you are signed in.');
+    throw new Error('Downloaded file is not a valid PDF. Please refresh and try again.');
   }
 
   onProgress?.(loadedBytes, totalBytes || loadedBytes, 99);
@@ -90,10 +81,7 @@ export async function downloadBookletForOffline(
   onProgress?.({ bookletId: item.id, percent: 4, loadedBytes: 0, totalBytes: 0 });
   void ensurePdfWorkerReady().catch(() => {});
 
-  const metaResp = await fetch(`/api/booklets/${encodeURIComponent(item.id)}`, {
-    credentials: 'include',
-    headers: buildAuthHeaders(),
-  });
+  const metaResp = await fetch(`/api/booklets/${encodeURIComponent(item.id)}`);
   if (!metaResp.ok) {
     throw new Error(`Unable to fetch topic metadata (${metaResp.status}).`);
   }

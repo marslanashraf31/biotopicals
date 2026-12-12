@@ -1,12 +1,40 @@
-import type { ServerResponse } from 'http';
-import {
-  extractRequestToken,
-  getAuthState,
-  getBookletsById,
-  sendJson,
-  verifySessionToken,
-  type VercelReq,
-} from '../../lib/vercelAuth.js';
+import fs from 'fs';
+import type { IncomingMessage, ServerResponse } from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+type VercelReq = IncomingMessage & {
+  query?: Record<string, string | string[] | undefined>;
+};
+
+let cachedBookletsById: Map<string, string> | null = null;
+
+function getBookletsById(): Map<string, string> {
+  if (cachedBookletsById) return cachedBookletsById;
+  const map = new Map<string, string>();
+  const candidates = [
+    path.resolve(process.cwd(), 'data/bundledBooklets.json'),
+    path.resolve(__dirname, '../../data/bundledBooklets.json'),
+  ];
+  const filePath = candidates.find((p) => fs.existsSync(p));
+  if (filePath) {
+    try {
+      const list = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Array<{ id?: string }>;
+      for (const item of list) {
+        if (item && typeof item.id === 'string' && item.id) {
+          map.set(item.id, JSON.stringify(item));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to load bundledBooklets.json:', err);
+    }
+  }
+  cachedBookletsById = map;
+  return map;
+}
 
 function resolveBookletId(req: VercelReq): string {
   const qId = req.query?.id;
@@ -25,22 +53,15 @@ function resolveBookletId(req: VercelReq): string {
   return '';
 }
 
+function sendJson(res: ServerResponse, statusCode: number, body: unknown): void {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify(body));
+}
+
 export default function handler(req: VercelReq, res: ServerResponse): void {
   if (req.method && req.method.toUpperCase() !== 'GET') {
     sendJson(res, 405, { error: 'Method not allowed.' });
-    return;
-  }
-
-  const authState = getAuthState();
-  if (!authState.configured) {
-    sendJson(res, 401, { error: 'Access passcode not configured yet.' });
-    return;
-  }
-
-  const { token } = extractRequestToken(req);
-  const session = verifySessionToken(token, authState.fingerprint);
-  if (!session) {
-    sendJson(res, 401, { error: 'Authentication required.' });
     return;
   }
 
@@ -53,6 +74,6 @@ export default function handler(req: VercelReq, res: ServerResponse): void {
 
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
   res.end(json);
 }

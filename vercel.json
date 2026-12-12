@@ -3,9 +3,6 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/auth/*.ts": {
-      "excludeFiles": "{data/biology/**,public/**}"
-    },
     "api/booklets/[id].ts": {
       "includeFiles": "data/bundledBooklets.json",
       "excludeFiles": "{data/biology/**,public/**}"

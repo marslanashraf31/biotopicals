@@ -1,7 +1,6 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { BookletData, CurriculumLevel, PaperType, PdfVariant } from '../types/biology';
-import { getPdfAuthToken, setPdfAuthToken } from './pdfAuth';
 import { parseBookletDocument, parseBookletTriplet } from './pdfParserCore';
 
 const PDF_WORKER_PUBLIC_URL = '/pdf.worker.min.mjs';
@@ -96,8 +95,6 @@ if (typeof window !== 'undefined') {
   void ensurePdfWorkerReady().catch(() => {});
 }
 
-export { setPdfAuthToken };
-
 export function getPdfCacheKey(bookletId: string, variant: PdfVariant = 'qp'): string {
   return variant === 'qp' ? bookletId : `${bookletId}__${variant}`;
 }
@@ -115,7 +112,6 @@ async function fetchPdfBytesWithProgress(
   url: string,
   onProgress?: (loadedBytes: number, totalBytes: number, percent: number) => void
 ): Promise<Uint8Array> {
-  const token = getPdfAuthToken();
   const controller = new AbortController();
   let stallTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -130,14 +126,9 @@ async function fetchPdfBytesWithProgress(
 
   try {
     const resp = await fetch(url, {
-      credentials: 'include',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       signal: controller.signal,
     });
 
-    if (resp.status === 401) {
-      throw new Error('Your session expired. Please lock and sign in again to load PDFs.');
-    }
     if (!resp.ok) {
       throw new Error(`Unable to download PDF (${resp.status}).`);
     }
@@ -196,7 +187,7 @@ function validatePdfHeader(bytes: Uint8Array): void {
     bytes.byteLength < 5 ||
     String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4]) !== '%PDF-'
   ) {
-    throw new Error('Received an invalid PDF response. Please refresh or sign in again.');
+    throw new Error('Received an invalid PDF response. Please refresh and try again.');
   }
 }
 
