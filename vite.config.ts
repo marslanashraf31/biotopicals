@@ -22,12 +22,12 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Biology Topicals Studio',
-          short_name: 'Biology Studio',
+          name: 'Bio O Clock Topicals',
+          short_name: 'Bio O Clock',
           description:
-            'Cambridge O Level Biology (5090) topical past papers with interactive bubble sheet, mark schemes, examiner reports, and offline study downloads.',
-          theme_color: '#0E291E',
-          background_color: '#F3EFE2',
+            'Bio O Clock Topicals — Cambridge O Level Biology (5090) past papers with interactive bubble sheet, mark schemes, examiner reports, and offline study downloads.',
+          theme_color: '#143F49',
+          background_color: '#F7F6F0',
           display: 'standalone',
           orientation: 'any',
           scope: '/',

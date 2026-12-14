@@ -678,28 +678,32 @@ export default function App() {
     <div className="h-[100dvh] flex flex-col bg-[#F3EFE2] dark:bg-[#09130F] text-[#10281E] dark:text-[#F4F2EA] overflow-hidden">
       {/* Crisp Studio Header (Hidden in Full Focus Mode) */}
       {!hideHeaderInFocus && (
-        <header className="shrink-0 h-14 px-4 sm:px-6 border-b border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2] dark:bg-[#101E17] flex items-center justify-between gap-4">
+        <header className="shrink-0 h-14 px-4 sm:px-6 border-b border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2] dark:bg-[#101E17] flex items-center justify-between gap-4 relative">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-[#194B57] via-[#E88B28] to-[#7AB636]"
+          />
           <div className="flex items-center gap-3 min-w-0">
             {stored.activeBookletId ? (
               <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleSelectBooklet(null)}
-                  title="Back to Biology Topicals Studio"
+                  title="Back to Bio O Clock Topicals"
                   className="shrink-0"
                 >
                   <img
                     src="/assets/aistudio/811534214_18115808767801180_6611378217478419856_n_f27c881c.jpeg"
-                    alt="Bio O Clock — Biology Topicals Studio Logo"
-                    className="w-8 h-8 rounded-full object-cover border border-[#DED9C6] dark:border-[#243D30] bg-[#F7F6F0]"
+                    alt="Bio O Clock Topicals Logo"
+                    className="w-8 h-8 rounded-full object-cover ring-2 ring-[#194B57]/35 dark:ring-[#7AB636]/45 bg-[#F7F6F0]"
                   />
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSelectBooklet(null)}
-                  className="px-2.5 py-1.5 rounded-lg border border-[#DED9C6] dark:border-[#243D30] bg-[#F3EFE2] dark:bg-[#16271E] hover:border-[#18794E] dark:hover:border-emerald-500 text-xs font-medium text-[#10281E] dark:text-[#F4F2EA] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                  className="px-2.5 py-1.5 rounded-lg border border-[#DED9C6] dark:border-[#243D30] bg-[#F3EFE2] dark:bg-[#16271E] hover:border-[#194B57] dark:hover:border-[#7AB636] text-xs font-medium text-[#10281E] dark:text-[#F4F2EA] flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5 text-[#18794E] dark:text-emerald-400" />
+                  <ArrowLeft className="w-3.5 h-3.5 text-[#194B57] dark:text-[#9BD34A]" />
                   <span>Library</span>
                 </button>
               </div>
@@ -709,22 +713,23 @@ export default function App() {
                 onClick={() => {
                   setSelectedPaper(null);
                 }}
-                className="flex items-center gap-2.5 shrink-0 text-left"
+                className="flex items-center gap-2.5 shrink-0 text-left group"
               >
                 <img
                   src="/assets/aistudio/811534214_18115808767801180_6611378217478419856_n_f27c881c.jpeg"
-                  alt="Bio O Clock — Biology Topicals Studio Logo"
-                  className="w-9 h-9 rounded-full object-cover border border-[#DED9C6] dark:border-[#243D30] bg-[#F7F6F0] shrink-0"
+                  alt="Bio O Clock Topicals Logo"
+                  className="w-9 h-9 rounded-full object-cover ring-2 ring-[#194B57]/35 dark:ring-[#7AB636]/45 bg-[#F7F6F0] shrink-0"
                 />
-                <span className="font-display text-base font-bold tracking-tight text-[#10281E] dark:text-[#F4F2EA] whitespace-nowrap">
-                  Biology Topicals Studio
+                <span className="font-display text-base font-bold tracking-tight whitespace-nowrap flex items-baseline gap-1.5">
+                  <span className="text-[#143F49] dark:text-[#E8F2F0]">Bio O Clock</span>
+                  <span className="text-[#D47A1E] dark:text-[#9BD34A] font-semibold">Topicals</span>
                 </span>
               </button>
             )}
 
             {headerBooklet && (
               <div className="flex items-center gap-2 min-w-0 text-xs">
-                <span className="font-mono font-semibold text-[#18794E] dark:text-emerald-400 whitespace-nowrap">
+                <span className="font-mono font-semibold text-[#194B57] dark:text-[#9BD34A] whitespace-nowrap">
                   5090 · {headerBooklet.paperType === 'paper1' ? 'P1' : 'P2'}
                   {headerBooklet.topicNumber ? ` · T${headerBooklet.topicNumber}` : ''}
                 </span>
@@ -801,7 +806,7 @@ export default function App() {
             <Loader2 className="w-7 h-7 animate-spin text-[#18794E] dark:text-emerald-400" />
             <div className="space-y-1">
               <p className="text-sm font-semibold text-[#10281E] dark:text-[#F4F2EA]">
-                Loading Biology Topicals Studio
+                Loading Bio O Clock Topicals
               </p>
               <p className="text-xs text-[#556259] dark:text-[#98A89D]">
                 Indexing booklets, option coordinates, mark schemes, and examiner commentary...

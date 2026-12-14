@@ -15,10 +15,10 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void triggerInstall()}
-        title="Install Biology Topicals Studio for offline study"
-        className="px-2.5 py-1.5 rounded-lg bg-[#18794E] hover:bg-[#13623E] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+        title="Install Bio O Clock Topicals for offline study"
+        className="px-2.5 py-1.5 rounded-lg bg-[#194B57] hover:bg-[#133A44] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
       >
-        <Download className="w-3.5 h-3.5" />
+        <Download className="w-3.5 h-3.5 text-[#9BD34A]" />
         <span className="hidden sm:inline">Install App</span>
       </button>
 
@@ -35,12 +35,12 @@ export const PWAInstallButton: React.FC = () => {
               <div className="flex items-center gap-2.5">
                 <img
                   src="/assets/aistudio/811534214_18115808767801180_6611378217478419856_n_f27c881c.jpeg"
-                  alt="Bio O Clock — Biology Topicals Studio Icon"
-                  className="w-10 h-10 rounded-full object-cover border border-[#DED9C6] dark:border-[#243D30] bg-[#F7F6F0]"
+                  alt="Bio O Clock Topicals Icon"
+                  className="w-10 h-10 rounded-full object-cover border-2 border-[#194B57]/30 dark:border-[#8CC63F]/40 bg-[#F7F6F0]"
                 />
                 <div>
                   <h2 className="font-display text-sm font-bold text-[#10281E] dark:text-[#F4F2EA]">
-                    Install Biology Topicals Studio
+                    Install Bio O Clock Topicals
                   </h2>
                   <p className="text-[11px] text-[#556259] dark:text-[#98A89D]">
                     Add to Home Screen for offline study

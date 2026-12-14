@@ -185,51 +185,81 @@ export const StartScreen: React.FC<StartScreenProps> = ({
       <div className="max-w-5xl mx-auto px-4 sm:px-8 py-8 sm:py-12 space-y-8">
         {selectedPaper === null ? (
           <>
-            {/* BIOLOGY TOPICALS STUDIO HERO + OVERVIEW */}
-            <header className="rounded-2xl border border-[#193B2C] bg-[#0E291E] text-[#F4F2EA] p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div className="flex items-start gap-4 sm:gap-5 max-w-2xl">
-                <img
-                  src="/assets/aistudio/811534214_18115808767801180_6611378217478419856_n_f27c881c.jpeg"
-                  alt="Bio O Clock — Biology Topicals Studio Logo"
-                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border border-white/20 bg-[#F7F6F0] shrink-0"
-                />
+            {/* BIO O CLOCK TOPICALS HERO + OVERVIEW */}
+            <header className="relative overflow-hidden rounded-2xl border border-[#1E5360] bg-gradient-to-br from-[#0F353E] via-[#154551] to-[#113942] text-[#F4F2EA] p-6 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-6">
+              {/* Subtle clock-dial dot ring & DNA gradient accent from the Bio O Clock logo */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#E88B28] via-[#F5B731] to-[#8CC63F]"
+              />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 120 120"
+                className="pointer-events-none absolute -right-8 -bottom-10 w-52 h-52 text-white/[0.06]"
+              >
+                <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" strokeWidth="2.5" />
+                {Array.from({ length: 12 }, (_, idx) => {
+                  const angle = (idx * 30 * Math.PI) / 180;
+                  const cx = 60 + 46 * Math.sin(angle);
+                  const cy = 60 - 46 * Math.cos(angle);
+                  const isMajor = idx % 3 === 0;
+                  return (
+                    <circle
+                      key={idx}
+                      cx={cx}
+                      cy={cy}
+                      r={isMajor ? 2.6 : 1.5}
+                      fill="currentColor"
+                    />
+                  );
+                })}
+              </svg>
+
+              <div className="relative flex items-start gap-4 sm:gap-5 max-w-2xl">
+                <div className="relative shrink-0 p-1 rounded-full bg-gradient-to-tr from-[#E88B28] via-[#F5B731] to-[#8CC63F] shadow-md">
+                  <img
+                    src="/assets/aistudio/811534214_18115808767801180_6611378217478419856_n_f27c881c.jpeg"
+                    alt="Bio O Clock Topicals Logo"
+                    className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover bg-[#F7F6F0] block"
+                  />
+                </div>
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-mono uppercase tracking-widest text-[#A7C4B5] font-medium">
-                    Past Papers · Topicals · 2016–2026
+                  <p className="text-[11px] font-mono uppercase tracking-widest text-[#9BD34A] font-semibold">
+                    Bio O Clock Topicals · 2016–2026
                   </p>
                   <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
-                    Topical Practice{' '}
-                    <span className="text-[#F5C518] block sm:inline">O Level Biology 5090</span>
+                    Bio O Clock Topicals{' '}
+                    <span className="text-[#F5B731] block sm:inline">O Level Biology 5090</span>
                   </h1>
-                  <p className="text-sm text-[#C8D9CE] leading-relaxed">
+                  <p className="text-sm text-[#D1E3E6] leading-relaxed">
                     Choose Paper 1 or Paper 2 below to open O Level Biology (5090) topical booklets
                     side-by-side with synced Mark Schemes, Examiner Reports, and private progress tracking.
                   </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 gap-3 shrink-0 md:min-w-[230px]">
-                <div className="rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2.5">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#9BB7A8]">
+              <div className="relative grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 gap-3 shrink-0 md:min-w-[230px]">
+                <div className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#B2CDD3]">
                     Booklets
                   </div>
                   <div className="font-display text-xl font-bold text-white tabular-nums">
                     {overallSummary.totalBooklets}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2.5">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#9BB7A8]">
+                <div className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#B2CDD3]">
                     Questions
                   </div>
-                  <div className="font-display text-xl font-bold text-[#F5C518] tabular-nums">
+                  <div className="font-display text-xl font-bold text-[#F5B731] tabular-nums">
                     {overallSummary.totalQuestions}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/15 bg-white/[0.05] px-3.5 py-2.5 col-span-2 sm:col-span-1 md:col-span-2">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#9BB7A8]">
+                <div className="rounded-xl border border-white/15 bg-white/[0.06] px-3.5 py-2.5 col-span-2 sm:col-span-1 md:col-span-2">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#B2CDD3]">
                     Your Progress
                   </div>
-                  <div className="font-mono text-sm font-semibold text-emerald-300 tabular-nums mt-0.5">
+                  <div className="font-mono text-sm font-semibold text-[#9BD34A] tabular-nums mt-0.5">
                     {overallSummary.solvedQuestions} solved · {overallSummary.annotatedPages} pp inked
                   </div>
                 </div>
@@ -256,18 +286,18 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                     setSearchQuery('');
                     onChangePaper('paper1');
                   }}
-                  className="group text-left rounded-2xl border border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2] dark:bg-[#101E17] p-7 sm:p-8 hover:border-[#18794E] dark:hover:border-emerald-400 transition-colors flex flex-col justify-between gap-8"
+                  className="group text-left rounded-2xl border border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2] dark:bg-[#101E17] p-7 sm:p-8 hover:border-[#194B57] dark:hover:border-[#8CC63F] transition-colors flex flex-col justify-between gap-8"
                 >
                   <div className="space-y-4">
                     <div className="flex items-start gap-3.5">
-                      <div className="w-11 h-11 rounded-xl border border-[#D8D1BC] dark:border-[#243B30] bg-[#EAE5D3] dark:bg-[#172B21] flex items-center justify-center shrink-0">
-                        <CheckCircle2 className="w-5 h-5 text-[#18794E] dark:text-emerald-400" />
+                      <div className="w-11 h-11 rounded-xl border border-[#D8D1BC] dark:border-[#243B30] bg-gradient-to-br from-[#F7F6F0] to-[#EAE5D3] dark:from-[#163138] dark:to-[#172B21] flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-5 h-5 text-[#194B57] dark:text-[#9BD34A]" />
                       </div>
                       <div className="space-y-1">
                         <span className="text-xs font-mono font-semibold text-[#556259] dark:text-[#97A89E]">
                           5090 · Paper 1 · 2016–2026
                         </span>
-                        <h3 className="font-display text-2xl font-bold tracking-tight text-[#10281E] dark:text-white group-hover:text-[#18794E] dark:group-hover:text-emerald-400 transition-colors">
+                        <h3 className="font-display text-2xl font-bold tracking-tight text-[#143F49] dark:text-white group-hover:text-[#194B57] dark:group-hover:text-[#9BD34A] transition-colors">
                           Paper 1 · Multiple Choice
                         </h3>
                       </div>
@@ -307,18 +337,18 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                     setSearchQuery('');
                     onChangePaper('paper2');
                   }}
-                  className="group text-left rounded-2xl border border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2] dark:bg-[#101E17] p-7 sm:p-8 hover:border-[#18794E] dark:hover:border-emerald-400 transition-colors flex flex-col justify-between gap-8"
+                  className="group text-left rounded-2xl border border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2] dark:bg-[#101E17] p-7 sm:p-8 hover:border-[#E88B28] dark:hover:border-[#F5B731] transition-colors flex flex-col justify-between gap-8"
                 >
                   <div className="space-y-4">
                     <div className="flex items-start gap-3.5">
-                      <div className="w-11 h-11 rounded-xl border border-[#D8D1BC] dark:border-[#243B30] bg-[#EAE5D3] dark:bg-[#172B21] flex items-center justify-center shrink-0">
-                        <Layers className="w-5 h-5 text-[#18794E] dark:text-emerald-400" />
+                      <div className="w-11 h-11 rounded-xl border border-[#D8D1BC] dark:border-[#243B30] bg-gradient-to-br from-[#FBF4E4] to-[#F2E5C7] dark:from-[#2B2415] dark:to-[#172B21] flex items-center justify-center shrink-0">
+                        <Layers className="w-5 h-5 text-[#D47A1E] dark:text-[#F5B731]" />
                       </div>
                       <div className="space-y-1">
                         <span className="text-xs font-mono font-semibold text-[#556259] dark:text-[#97A89E]">
                           5090 · Paper 2 · 2016–2026
                         </span>
-                        <h3 className="font-display text-2xl font-bold tracking-tight text-[#10281E] dark:text-white group-hover:text-[#18794E] dark:group-hover:text-emerald-400 transition-colors">
+                        <h3 className="font-display text-2xl font-bold tracking-tight text-[#143F49] dark:text-white group-hover:text-[#D47A1E] dark:group-hover:text-[#F5B731] transition-colors">
                           Paper 2 · Theory / Structured
                         </h3>
                       </div>
@@ -445,12 +475,18 @@ export const StartScreen: React.FC<StartScreenProps> = ({
 
             {/* Compact 4-Step Study Method Row */}
             <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 pt-2">
-              {WORKFLOW_STEPS.map((step) => (
+              {WORKFLOW_STEPS.map((step, i) => (
                 <div
                   key={step.num}
-                  className="rounded-xl border border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2]/80 dark:bg-[#101E17]/70 p-4 space-y-1.5"
+                  className="rounded-xl border border-[#DED9C6] dark:border-[#1E3328] bg-[#FBF9F2]/85 dark:bg-[#101E17]/75 p-4 space-y-1.5"
                 >
-                  <span className="text-[11px] font-mono font-semibold text-[#18794E] dark:text-emerald-400 tabular-nums">
+                  <span
+                    className={`text-[11px] font-mono font-semibold tabular-nums ${
+                      i % 2 === 0
+                        ? 'text-[#194B57] dark:text-[#9BD34A]'
+                        : 'text-[#D47A1E] dark:text-[#F5B731]'
+                    }`}
+                  >
                     {step.num} · {step.title}
                   </span>
                   <p className="text-xs text-[#556259] dark:text-[#97A89E] leading-relaxed">
