@@ -52,7 +52,7 @@ async function startServer() {
       return;
     }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cache-Control', 'private, no-cache');
     res.setHeader('Vary', 'Accept-Encoding');
     if (acceptsGzip(req)) {
       res.setHeader('Content-Encoding', 'gzip');

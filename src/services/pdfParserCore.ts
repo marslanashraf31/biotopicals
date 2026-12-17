@@ -31,8 +31,327 @@ interface ExtractedPage {
   width: number;
   height: number;
   items: RawTextItem[];
+  visibleItems?: RawTextItem[];
   lines: VisualLine[];
   rawText: string;
+}
+
+export type PdfOpsMap = Record<string, number>;
+
+// Standard pdfjs-dist OPS integer codes (overridden cleanly if caller passes pdfjsLib.OPS)
+const DEFAULT_PDF_OPS: PdfOpsMap = {
+  save: 10,
+  restore: 11,
+  transform: 12,
+  clip: 29,
+  eoClip: 30,
+  beginText: 31,
+  setCharSpacing: 33,
+  setWordSpacing: 34,
+  setHScale: 35,
+  setLeading: 36,
+  setFont: 37,
+  setTextRenderingMode: 38,
+  setTextRise: 39,
+  moveText: 40,
+  setLeadingMoveText: 41,
+  setTextMatrix: 42,
+  nextLine: 43,
+  showText: 44,
+  showSpacedText: 45,
+  nextLineShowText: 46,
+  nextLineSetSpacingShowText: 47,
+  paintFormXObjectBegin: 74,
+  paintFormXObjectEnd: 75,
+  constructPath: 91,
+};
+
+function mulMat(m1: number[], m2: number[]): number[] {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
+function transformRect(m: number[], rect: number[]): [number, number, number, number] {
+  const [x1, y1, x2, y2] = rect;
+  const xA = m[0] * x1 + m[2] * y1 + m[4];
+  const yA = m[1] * x1 + m[3] * y1 + m[5];
+  const xB = m[0] * x2 + m[2] * y1 + m[4];
+  const yB = m[1] * x2 + m[3] * y1 + m[5];
+  const xC = m[0] * x1 + m[2] * y2 + m[4];
+  const yC = m[1] * x1 + m[3] * y2 + m[5];
+  const xD = m[0] * x2 + m[2] * y2 + m[4];
+  const yD = m[1] * x2 + m[3] * y2 + m[5];
+  return [
+    Math.min(xA, xB, xC, xD),
+    Math.min(yA, yB, yC, yD),
+    Math.max(xA, xB, xC, xD),
+    Math.max(yA, yB, yC, yD),
+  ];
+}
+
+function intersectRect(
+  a: [number, number, number, number],
+  b: [number, number, number, number]
+): [number, number, number, number] {
+  return [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+}
+
+function extractClippedVisibleItems(
+  opList: { fnArray: ArrayLike<number>; argsArray: ArrayLike<unknown> },
+  pageWidth: number,
+  pageHeight: number,
+  viewBoxOriginX = 0,
+  viewBoxOriginY = 0,
+  opsMap?: PdfOpsMap
+): RawTextItem[] {
+  const OPS = { ...DEFAULT_PDF_OPS, ...opsMap };
+  const stack: Array<{
+    ctm: number[];
+    clip: [number, number, number, number];
+    charSpacing: number;
+    wordSpacing: number;
+    hScale: number;
+    leading: number;
+    fontSize: number;
+    fontName: string;
+    textRise: number;
+    textRenderingMode: number;
+  }> = [];
+
+  let ctm = [1, 0, 0, 1, 0, 0];
+  let clip: [number, number, number, number] = [
+    viewBoxOriginX,
+    viewBoxOriginY,
+    viewBoxOriginX + pageWidth,
+    viewBoxOriginY + pageHeight,
+  ];
+  let pendingClip = false;
+
+  let tm = [1, 0, 0, 1, 0, 0];
+  let tlm = [1, 0, 0, 1, 0, 0];
+  let fontSize = 1;
+  let leading = 0;
+  let charSpacing = 0;
+  let wordSpacing = 0;
+  let hScale = 1;
+  let textRise = 0;
+  let fontName = '';
+  let textRenderingMode = 0;
+
+  const items: RawTextItem[] = [];
+  const fn = opList.fnArray;
+  const args = opList.argsArray;
+
+  const showGlyphArray = (glyphs: unknown[]) => {
+    if (textRenderingMode === 3) return;
+    let curStr = '';
+    let startX: number | null = null;
+    let startY: number | null = null;
+    let prevGlyphRight: number | null = null;
+
+    const trmStart = mulMat(ctm, [tm[0], tm[1], tm[2], tm[3], tm[4], tm[5] + textRise]);
+    const effSize =
+      Math.hypot(trmStart[2], trmStart[3]) * Math.abs(fontSize) ||
+      Math.hypot(trmStart[0], trmStart[1]) * Math.abs(fontSize) ||
+      10;
+
+    const flush = () => {
+      const trimmed = curStr.trim();
+      if (trimmed && startX !== null && startY !== null && prevGlyphRight !== null) {
+        items.push({
+          str: trimmed,
+          x: startX - viewBoxOriginX,
+          y: startY - viewBoxOriginY,
+          width: Math.max(0, prevGlyphRight - startX),
+          height: effSize,
+          fontName,
+        });
+      }
+      curStr = '';
+      startX = null;
+      startY = null;
+      prevGlyphRight = null;
+    };
+
+    for (const g of glyphs) {
+      if (typeof g === 'number') {
+        const dx = (-g / 1000) * fontSize * hScale;
+        tm = mulMat(tm, [1, 0, 0, 1, dx, 0]);
+      } else if (g && typeof g === 'object') {
+        const glyphObj = g as { width?: number; unicode?: string; isSpace?: boolean };
+        const glyphWText = ((glyphObj.width || 0) / 1000) * fontSize * hScale;
+        const glyphAdvance =
+          glyphWText + (charSpacing + (glyphObj.isSpace ? wordSpacing : 0)) * hScale;
+        const glyphTrm = mulMat(ctm, [tm[0], tm[1], tm[2], tm[3], tm[4], tm[5] + textRise]);
+        const gx = glyphTrm[4];
+        const gy = glyphTrm[5];
+        const scaleX = Math.hypot(glyphTrm[0], glyphTrm[1]);
+        const gw = glyphWText * scaleX;
+        const cx = gx + gw * 0.5;
+        const cy = gy + effSize * 0.35;
+        const visible =
+          cx >= clip[0] - 1 && cx <= clip[2] + 1 && cy >= clip[1] - 1 && cy <= clip[3] + 1;
+
+        tm = mulMat(tm, [1, 0, 0, 1, glyphAdvance, 0]);
+
+        if (visible && glyphObj.unicode) {
+          if (!glyphObj.unicode.trim()) {
+            if (curStr) flush();
+            continue;
+          }
+          if (
+            prevGlyphRight !== null &&
+            Math.abs(gx - prevGlyphRight) > Math.max(2.2, effSize * 0.25)
+          ) {
+            flush();
+          }
+          if (startX === null) {
+            startX = gx;
+            startY = gy;
+          }
+          curStr += glyphObj.unicode;
+          prevGlyphRight = gx + gw;
+        }
+      }
+    }
+    flush();
+  };
+
+  for (let i = 0; i < fn.length; i++) {
+    const op = fn[i];
+    const a = args[i] as unknown[];
+
+    if (op === OPS.save) {
+      stack.push({
+        ctm: [...ctm],
+        clip: [...clip],
+        charSpacing,
+        wordSpacing,
+        hScale,
+        leading,
+        fontSize,
+        fontName,
+        textRise,
+        textRenderingMode,
+      });
+    } else if (op === OPS.restore) {
+      const s = stack.pop();
+      if (s) {
+        ctm = s.ctm;
+        clip = s.clip;
+        charSpacing = s.charSpacing;
+        wordSpacing = s.wordSpacing;
+        hScale = s.hScale;
+        leading = s.leading;
+        fontSize = s.fontSize;
+        fontName = s.fontName;
+        textRise = s.textRise;
+        textRenderingMode = s.textRenderingMode;
+      }
+      pendingClip = false;
+    } else if (op === OPS.paintFormXObjectBegin) {
+      stack.push({
+        ctm: [...ctm],
+        clip: [...clip],
+        charSpacing,
+        wordSpacing,
+        hScale,
+        leading,
+        fontSize,
+        fontName,
+        textRise,
+        textRenderingMode,
+      });
+      const m = a?.[0] as ArrayLike<number> | undefined;
+      if (m && m.length >= 6) {
+        ctm = mulMat(ctm, [m[0], m[1], m[2], m[3], m[4], m[5]]);
+      }
+      const bbox = a?.[1] as ArrayLike<number> | undefined;
+      if (bbox && bbox.length >= 4) {
+        clip = intersectRect(clip, transformRect(ctm, [bbox[0], bbox[1], bbox[2], bbox[3]]));
+      }
+    } else if (op === OPS.paintFormXObjectEnd) {
+      const s = stack.pop();
+      if (s) {
+        ctm = s.ctm;
+        clip = s.clip;
+        charSpacing = s.charSpacing;
+        wordSpacing = s.wordSpacing;
+        hScale = s.hScale;
+        leading = s.leading;
+        fontSize = s.fontSize;
+        fontName = s.fontName;
+        textRise = s.textRise;
+        textRenderingMode = s.textRenderingMode;
+      }
+    } else if (op === OPS.transform) {
+      const m = a as number[];
+      if (m && m.length >= 6) ctm = mulMat(ctm, m);
+    } else if (op === OPS.clip || op === OPS.eoClip) {
+      pendingClip = true;
+    } else if (op === OPS.constructPath) {
+      const minMax = a?.[2] as ArrayLike<number> | undefined;
+      if (pendingClip && minMax && minMax.length === 4) {
+        clip = intersectRect(
+          clip,
+          transformRect(ctm, [minMax[0], minMax[1], minMax[2], minMax[3]])
+        );
+      }
+      pendingClip = false;
+    } else if (op === OPS.beginText) {
+      tm = [1, 0, 0, 1, 0, 0];
+      tlm = [1, 0, 0, 1, 0, 0];
+    } else if (op === OPS.setFont) {
+      fontName = String(a[0] ?? '');
+      fontSize = Number(a[1] ?? 1);
+    } else if (op === OPS.setLeading) {
+      leading = Number(a[0] ?? 0);
+    } else if (op === OPS.setCharSpacing) {
+      charSpacing = Number(a[0] ?? 0);
+    } else if (op === OPS.setWordSpacing) {
+      wordSpacing = Number(a[0] ?? 0);
+    } else if (op === OPS.setHScale) {
+      hScale = Number(a[0] ?? 100) / 100;
+    } else if (op === OPS.setTextRise) {
+      textRise = Number(a[0] ?? 0);
+    } else if (op === OPS.setTextRenderingMode) {
+      textRenderingMode = Number(a[0] ?? 0);
+    } else if (op === OPS.setTextMatrix) {
+      const m = a[0] as ArrayLike<number>;
+      tm = [m[0], m[1], m[2], m[3], m[4], m[5]];
+      tlm = [...tm];
+    } else if (op === OPS.moveText) {
+      tlm = mulMat(tlm, [1, 0, 0, 1, Number(a[0] ?? 0), Number(a[1] ?? 0)]);
+      tm = [...tlm];
+    } else if (op === OPS.setLeadingMoveText) {
+      leading = -Number(a[1] ?? 0);
+      tlm = mulMat(tlm, [1, 0, 0, 1, Number(a[0] ?? 0), Number(a[1] ?? 0)]);
+      tm = [...tlm];
+    } else if (op === OPS.nextLine) {
+      tlm = mulMat(tlm, [1, 0, 0, 1, 0, -leading]);
+      tm = [...tlm];
+    } else if (op === OPS.showText || op === OPS.showSpacedText) {
+      showGlyphArray((a?.[0] as unknown[]) || []);
+    } else if (op === OPS.nextLineShowText) {
+      tlm = mulMat(tlm, [1, 0, 0, 1, 0, -leading]);
+      tm = [...tlm];
+      showGlyphArray((a?.[0] as unknown[]) || []);
+    } else if (op === OPS.nextLineSetSpacingShowText) {
+      wordSpacing = Number(a[0] ?? 0);
+      charSpacing = Number(a[1] ?? 0);
+      tlm = mulMat(tlm, [1, 0, 0, 1, 0, -leading]);
+      tm = [...tlm];
+      showGlyphArray((a?.[2] as unknown[]) || []);
+    }
+  }
+
+  return items;
 }
 
 function groupItemsIntoLines(items: RawTextItem[]): VisualLine[] {
@@ -82,19 +401,25 @@ function groupItemsIntoLines(items: RawTextItem[]): VisualLine[] {
     .filter((l) => l.text.length > 0);
 }
 
-async function extractAllPages(doc: PDFDocumentProxy): Promise<ExtractedPage[]> {
+async function extractAllPages(
+  doc: PDFDocumentProxy,
+  extractVisibleForHotspots = false,
+  opsMap?: PdfOpsMap
+): Promise<ExtractedPage[]> {
   const pages: ExtractedPage[] = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
     const vp = page.getViewport({ scale: 1 });
+    const vx0 = vp.viewBox?.[0] ?? 0;
+    const vy0 = vp.viewBox?.[1] ?? 0;
     const tc = await page.getTextContent();
     const rawItems: RawTextItem[] = [];
     for (const item of tc.items) {
       if ('str' in item && item.str) {
         const transform = item.transform as number[];
         rawItems.push({
-          x: transform[4],
-          y: transform[5],
+          x: transform[4] - vx0,
+          y: transform[5] - vy0,
           width: item.width || 0,
           height: item.height || Math.abs(transform[3]) || 10,
           str: item.str,
@@ -102,12 +427,31 @@ async function extractAllPages(doc: PDFDocumentProxy): Promise<ExtractedPage[]> 
         });
       }
     }
+
+    let visibleItems: RawTextItem[] | undefined;
+    if (extractVisibleForHotspots && typeof page.getOperatorList === 'function') {
+      try {
+        const opList = await page.getOperatorList();
+        visibleItems = extractClippedVisibleItems(
+          opList,
+          vp.width,
+          vp.height,
+          vx0,
+          vy0,
+          opsMap
+        );
+      } catch {
+        visibleItems = undefined;
+      }
+    }
+
     const lines = groupItemsIntoLines(rawItems);
     pages.push({
       pageNumber: p,
       width: vp.width,
       height: vp.height,
       items: rawItems,
+      visibleItems,
       lines,
       rawText: lines.map((l) => l.text).join('\n'),
     });
@@ -297,16 +641,28 @@ function detectOptionHotspotsForBand(
   yTopPdf: number,
   yBottomPdf: number
 ): OptionHotspot[] {
-  const candidates = page.items.filter(
-    (it) =>
-      it.y <= yTopPdf &&
-      it.y >= yBottomPdf &&
-      /^[ABCD]$/.test(it.str.trim()) &&
-      it.x >= 58 &&
-      it.x <= 500
+  const sourceItems = page.visibleItems ?? page.items;
+  const bandItems = sourceItems.filter((it) => it.y <= yTopPdf && it.y >= yBottomPdf);
+  const rawAbcd = bandItems.filter(
+    (it) => /^[ABCD]$/.test(it.str.trim()) && it.x >= 45 && it.x <= page.width - 36
   );
 
-  if (candidates.length < 4) return [];
+  if (rawAbcd.length < 4) return [];
+
+  // Exclude unit labels such as "°C" where degree sign immediately precedes "C"
+  const candidates = rawAbcd.filter((it) => {
+    if (it.str.trim() === 'C') {
+      const deg = bandItems.find(
+        (o) =>
+          o.str.includes('°') &&
+          Math.abs(o.y - it.y) <= 4 &&
+          it.x - (o.x + o.width) >= -2 &&
+          it.x - (o.x + o.width) <= 8
+      );
+      if (deg) return false;
+    }
+    return true;
+  });
 
   const byLetter: Record<McqOption, RawTextItem[]> = { A: [], B: [], C: [], D: [] };
   for (const c of candidates) {
@@ -318,48 +674,147 @@ function detectOptionHotspotsForBand(
     return [];
   }
 
-  let bestQuad: {
+  const hasCommaAfter = (it: RawTextItem) =>
+    bandItems.some(
+      (o) =>
+        o !== it &&
+        Math.abs(o.y - it.y) <= 3 &&
+        o.x >= it.x + it.width - 1 &&
+        o.x - (it.x + it.width) <= 5 &&
+        /^[,;]/.test(o.str.trim())
+    );
+
+  const hasWordBefore = (it: RawTextItem) =>
+    bandItems.some(
+      (o) =>
+        o !== it &&
+        Math.abs(o.y - it.y) <= 3 &&
+        o.x < it.x &&
+        it.x - (o.x + o.width) >= -1 &&
+        it.x - (o.x + o.width) <= 4.5 &&
+        /[a-z]{2,}$/i.test(o.str.trim())
+    );
+
+  type LayoutMode = 'vertical' | 'horizontal' | 'grid2x2' | 'diagram';
+  interface QuadCandidate {
     A: RawTextItem;
     B: RawTextItem;
     C: RawTextItem;
     D: RawTextItem;
-    mode: 'vertical' | 'horizontal' | 'scattered';
-  } | null = null;
+    mode: LayoutMode;
+    score: number;
+  }
 
-  // 1. Vertical list: A above B above C above D at ~same X
+  const pickBest = (
+    cur: QuadCandidate | null,
+    next: QuadCandidate | null
+  ): QuadCandidate | null => {
+    if (!next) return cur;
+    if (!cur || next.score < cur.score) return next;
+    return cur;
+  };
+
+  let bestQuad: QuadCandidate | null = null;
+
+  // 1. Vertical list: A above B above C above D at ~same X (scored for regular spacing & font match)
   for (const a of byLetter.A) {
-    const b = byLetter.B.find((it) => Math.abs(it.x - a.x) <= 6 && it.y < a.y - 8);
-    const c = b ? byLetter.C.find((it) => Math.abs(it.x - a.x) <= 6 && it.y < b.y - 8) : undefined;
-    const d = c ? byLetter.D.find((it) => Math.abs(it.x - a.x) <= 6 && it.y < c.y - 8) : undefined;
-    if (b && c && d) {
-      bestQuad = { A: a, B: b, C: c, D: d, mode: 'vertical' };
-      break;
+    if (hasCommaAfter(a) || hasWordBefore(a)) continue;
+    for (const b of byLetter.B) {
+      if (Math.abs(b.x - a.x) > 6 || b.y >= a.y - 8) continue;
+      const g1 = a.y - b.y;
+      if (g1 > 120) continue;
+      for (const c of byLetter.C) {
+        if (Math.abs(c.x - a.x) > 6 || c.y >= b.y - 8) continue;
+        const g2 = b.y - c.y;
+        if (g2 > 120) continue;
+        for (const d of byLetter.D) {
+          if (Math.abs(d.x - a.x) > 6 || d.y >= c.y - 8) continue;
+          const g3 = c.y - d.y;
+          if (g3 > 120) continue;
+          const sameFont = new Set([a.fontName, b.fontName, c.fontName, d.fontName]).size === 1;
+          const gapIrreg = Math.abs(g1 - g2) + Math.abs(g2 - g3) + Math.abs(g1 - g3);
+          const xSpread = Math.max(a.x, b.x, c.x, d.x) - Math.min(a.x, b.x, c.x, d.x);
+          const score = (sameFont ? 0 : 200) + gapIrreg * 2 + xSpread * 3 + a.y * 0.01;
+          bestQuad = pickBest(bestQuad, { A: a, B: b, C: c, D: d, mode: 'vertical', score });
+        }
+      }
     }
   }
 
   // 2. Horizontal row: A, B, C, D left-to-right at ~same Y
   if (!bestQuad) {
     for (const a of byLetter.A) {
-      const b = byLetter.B.find((it) => Math.abs(it.y - a.y) <= 10 && it.x > a.x + 25);
-      const c = b ? byLetter.C.find((it) => Math.abs(it.y - a.y) <= 10 && it.x > b.x + 25) : undefined;
-      const d = c ? byLetter.D.find((it) => Math.abs(it.y - a.y) <= 10 && it.x > c.x + 25) : undefined;
-      if (b && c && d) {
-        bestQuad = { A: a, B: b, C: c, D: d, mode: 'horizontal' };
-        break;
+      if (hasCommaAfter(a)) continue;
+      for (const b of byLetter.B) {
+        if (Math.abs(b.y - a.y) > 14 || b.x <= a.x + 16 || hasCommaAfter(b)) continue;
+        for (const c of byLetter.C) {
+          if (Math.abs(c.y - a.y) > 14 || c.x <= b.x + 16 || hasCommaAfter(c)) continue;
+          for (const d of byLetter.D) {
+            if (Math.abs(d.y - a.y) > 14 || d.x <= c.x + 16) continue;
+            const dx1 = b.x - a.x;
+            const dx2 = c.x - b.x;
+            const dx3 = d.x - c.x;
+            const minDx = Math.min(dx1, dx2, dx3);
+            const ySpread = Math.max(a.y, b.y, c.y, d.y) - Math.min(a.y, b.y, c.y, d.y);
+            const dxIrreg = Math.abs(dx1 - dx2) + Math.abs(dx2 - dx3);
+            const sameFont = new Set([a.fontName, b.fontName, c.fontName, d.fontName]).size === 1;
+            const wordPen = [a, b, c, d].filter(hasWordBefore).length * 40;
+            const score =
+              (sameFont ? 0 : 200) +
+              wordPen +
+              ySpread * 6 +
+              dxIrreg * 0.3 +
+              (minDx < 22 ? 80 : 0) +
+              a.y * 0.01;
+            bestQuad = pickBest(bestQuad, { A: a, B: b, C: c, D: d, mode: 'horizontal', score });
+          }
+        }
       }
     }
   }
 
-  // 3. Diagram labels / 2x2 grid: take unique or compact letter positions inside question band
+  // 3. 2x2 Grid: A (top-left), B (top-right), C (bottom-left), D (bottom-right)
   if (!bestQuad) {
-    const pickClean = (list: RawTextItem[]): RawTextItem => list[list.length - 1];
-    bestQuad = {
-      A: pickClean(byLetter.A),
-      B: pickClean(byLetter.B),
-      C: pickClean(byLetter.C),
-      D: pickClean(byLetter.D),
-      mode: 'scattered',
-    };
+    for (const a of byLetter.A) {
+      for (const b of byLetter.B) {
+        if (b.x <= a.x + 35 || Math.abs(b.y - a.y) > 18) continue;
+        for (const c of byLetter.C) {
+          if (c.y >= a.y - 25 || Math.abs(c.x - a.x) > 25) continue;
+          for (const d of byLetter.D) {
+            if (d.x <= c.x + 35 || Math.abs(d.y - c.y) > 18 || Math.abs(d.x - b.x) > 25) continue;
+            const sameFont = new Set([a.fontName, b.fontName, c.fontName, d.fontName]).size === 1;
+            const alignErr =
+              Math.abs(a.x - c.x) +
+              Math.abs(b.x - d.x) +
+              Math.abs(a.y - b.y) * 2 +
+              Math.abs(c.y - d.y) * 2;
+            const score = (sameFont ? 0 : 200) + alignErr;
+            bestQuad = pickBest(bestQuad, { A: a, B: b, C: c, D: d, mode: 'grid2x2', score });
+          }
+        }
+      }
+    }
+  }
+
+  // 4. Diagram / scattered labels: pick matching-font, noise-free, compact quad
+  if (!bestQuad) {
+    for (const a of byLetter.A) {
+      for (const b of byLetter.B) {
+        for (const c of byLetter.C) {
+          for (const d of byLetter.D) {
+            const pts = [a, b, c, d];
+            const sameFont = new Set(pts.map((p) => p.fontName)).size === 1;
+            const noisePen = pts.filter((p) => hasCommaAfter(p) || hasWordBefore(p)).length * 250;
+            const xs = pts.map((p) => p.x);
+            const ys = pts.map((p) => p.y);
+            const span = Math.max(...xs) - Math.min(...xs) + (Math.max(...ys) - Math.min(...ys));
+            const leftMarginStemPen = pts.filter((p) => p.x < 85).length * 80;
+            const score = (sameFont ? 0 : 300) + noisePen + leftMarginStemPen + span * 0.5;
+            bestQuad = pickBest(bestQuad, { A: a, B: b, C: c, D: d, mode: 'diagram', score });
+          }
+        }
+      }
+    }
   }
 
   if (!bestQuad) return [];
@@ -371,67 +826,153 @@ function detectOptionHotspotsForBand(
     ['D', bestQuad.D],
   ];
 
+  const toHotspot = (
+    opt: McqOption,
+    xLeft: number,
+    xRight: number,
+    yTop: number,
+    yBot: number
+  ): OptionHotspot => {
+    const clX0 = Math.max(8, Math.min(page.width - 16, xLeft));
+    const clX1 = Math.max(clX0 + 12, Math.min(page.width - 8, xRight));
+    const clYTop = Math.max(16, Math.min(page.height - 8, yTop));
+    const clYBot = Math.max(8, Math.min(clYTop - 10, yBot));
+    return {
+      option: opt,
+      x: clX0 / page.width,
+      y: (page.height - clYTop) / page.height,
+      width: (clX1 - clX0) / page.width,
+      height: (clYTop - clYBot) / page.height,
+    };
+  };
+
   if (bestQuad.mode === 'vertical') {
-    const xStart = Math.max(40, bestQuad.A.x - 8);
-    let maxLineX = xStart + 260;
-    for (const [, item] of ordered) {
-      const rowItems = page.items.filter(
-        (it) => Math.abs(it.y - item.y) <= 6 && it.x >= item.x && it.x < 545
+    const xStart = Math.max(36, bestQuad.A.x - 8);
+    let maxLineX = xStart + 210;
+    for (let i = 0; i < ordered.length; i++) {
+      const item = ordered[i][1];
+      const nextY = i < ordered.length - 1 ? ordered[i + 1][1].y : item.y - 24;
+      const minRowY = Math.max(item.y - 14, nextY + 5);
+      const rowItems = bandItems.filter(
+        (it) => it.y <= item.y + 6 && it.y >= minRowY && it.x >= item.x - 2 && it.x < page.width - 36
       );
       for (const ri of rowItems) {
-        maxLineX = Math.max(maxLineX, ri.x + ri.width + 12);
+        maxLineX = Math.max(maxLineX, ri.x + ri.width + 44);
       }
     }
-    const xEnd = Math.min(page.width - 42, Math.max(xStart + 240, maxLineX));
+    const xEnd = Math.min(page.width - 32, Math.max(xStart + 210, maxLineX));
 
     return ordered.map(([opt, item], i) => {
-      const prevY = i > 0 ? ordered[i - 1][1].y : item.y + 16;
-      const nextY = i < ordered.length - 1 ? ordered[i + 1][1].y : item.y - 16;
-      const topGap = Math.min(14, Math.max(10, (prevY - item.y) * 0.48));
-      const botGap = Math.min(14, Math.max(8, (item.y - nextY) * 0.48));
+      const h = item.height || 11;
+      const cy = item.y + h * 0.3;
+      const prevCy =
+        i > 0 ? ordered[i - 1][1].y + (ordered[i - 1][1].height || 11) * 0.3 : cy + 22;
+      const nextCy =
+        i < ordered.length - 1
+          ? ordered[i + 1][1].y + (ordered[i + 1][1].height || 11) * 0.3
+          : cy - 22;
 
-      const yTop = item.y + topGap;
-      const yBot = item.y - botGap;
+      const topHalf = Math.min(13.5, Math.max(8.5, (prevCy - cy) * 0.46));
+      const botHalf = Math.min(13.5, Math.max(8.5, (cy - nextCy) * 0.46));
+      const yTop = Math.min(prevCy - 0.5, cy + topHalf);
+      const yBot = Math.max(nextCy + 0.5, cy - botHalf);
 
-      return {
-        option: opt,
-        x: xStart / page.width,
-        y: (page.height - yTop) / page.height,
-        width: (xEnd - xStart) / page.width,
-        height: (yTop - yBot) / page.height,
-      };
+      return toHotspot(opt, xStart, xEnd, yTop, yBot);
     });
   } else if (bestQuad.mode === 'horizontal') {
-    return ordered.map(([opt, item], i) => {
-      const xLeft = Math.max(40, item.x - 10);
-      const nextX =
-        i < ordered.length - 1
-          ? ordered[i + 1][1].x - 8
-          : Math.min(page.width - 44, item.x + 88);
-      const widthPts = Math.max(54, Math.min(115, nextX - xLeft));
-      const yTop = item.y + 15;
-      const yBot = item.y - 9;
-      return {
-        option: opt,
-        x: xLeft / page.width,
-        y: (page.height - yTop) / page.height,
-        width: widthPts / page.width,
-        height: (yTop - yBot) / page.height,
-      };
+    const gaps = [
+      ordered[1][1].x - ordered[0][1].x,
+      ordered[2][1].x - ordered[1][1].x,
+      ordered[3][1].x - ordered[2][1].x,
+    ].sort((a, b) => a - b);
+    const medianGap = gaps[1];
+
+    const perItemMetrics = ordered.map(([opt, item], i) => {
+      const h = item.height || 11;
+      const cy = item.y + h * 0.3;
+      const w = Math.max(item.width, 7.5);
+      const nextX = i < ordered.length - 1 ? ordered[i + 1][1].x : page.width - 36;
+      const inlineItems = bandItems.filter(
+        (it) =>
+          Math.abs(it.y - item.y) <= 5 &&
+          it.x >= item.x + w + 1 &&
+          it.x < (i < ordered.length - 1 ? nextX - 4 : page.width - 36)
+      );
+      let contentRight = item.x + w;
+      for (const it of inlineItems) {
+        contentRight = Math.max(contentRight, it.x + it.width);
+      }
+      return { opt, item, i, h, cy, w, nextX, contentRight, hasInline: inlineItems.length > 0 };
+    });
+
+    const allBareLabels = perItemMetrics.every((m) => !m.hasInline);
+
+    if (allBareLabels) {
+      return perItemMetrics.map(({ opt, item, i, w, cy }) => {
+        const cx = item.x + w * 0.5;
+        const leftDx =
+          i > 0 ? cx - (ordered[i - 1][1].x + Math.max(ordered[i - 1][1].width, 7.5) * 0.5) : 999;
+        const rightDx =
+          i < ordered.length - 1
+            ? ordered[i + 1][1].x + Math.max(ordered[i + 1][1].width, 7.5) * 0.5 - cx
+            : 999;
+        const minDx = Math.min(leftDx, rightDx);
+        const halfW = Math.min(18, Math.max(8.5, minDx * 0.45));
+        return toHotspot(opt, cx - halfW, cx + halfW, cy + 12, cy - 12);
+      });
+    }
+
+    return perItemMetrics.map(({ opt, item, i, w, cy, nextX, contentRight }) => {
+      const prevRight =
+        i > 0
+          ? ordered[i - 1][1].x + Math.max(ordered[i - 1][1].width, 7.5)
+          : item.x - 16;
+
+      const gapLeft = item.x - prevRight;
+      const xLeft = item.x - Math.min(9, Math.max(4, gapLeft * 0.35));
+
+      let xRight: number;
+      if (i < ordered.length - 1) {
+        const colTarget = item.x + Math.min(120, Math.max(contentRight - item.x + 28, (nextX - item.x) - 6));
+        xRight = Math.min(nextX - 4, colTarget);
+      } else {
+        const colTarget = Math.max(contentRight + 32, item.x + Math.min(120, Math.max(48, medianGap - 6)));
+        xRight = Math.min(page.width - 32, colTarget);
+      }
+
+      return toHotspot(opt, xLeft, xRight, cy + 11.5, cy - 11.5);
     });
   } else {
-    return ordered.map(([opt, item]) => {
-      const xLeft = Math.max(36, item.x - 14);
-      const xRight = Math.min(page.width - 36, item.x + 26);
-      const yTop = Math.min(page.height - 20, item.y + 16);
-      const yBot = Math.max(20, item.y - 10);
+    // 2x2 grid or diagram labels: centered cleanly on each letter without overlapping neighbors
+    const centers = ordered.map(([opt, item]) => {
+      const h = item.height || 11;
+      const w = Math.max(item.width, 7.5);
       return {
-        option: opt,
-        x: xLeft / page.width,
-        y: (page.height - yTop) / page.height,
-        width: (xRight - xLeft) / page.width,
-        height: (yTop - yBot) / page.height,
+        opt,
+        cx: item.x + w * 0.5,
+        cy: item.y + h * 0.32,
       };
+    });
+
+    return centers.map((c, idx) => {
+      let halfW = bestQuad!.mode === 'grid2x2' ? 21 : 18;
+      let halfH = 12;
+
+      for (let j = 0; j < centers.length; j++) {
+        if (j === idx) continue;
+        const other = centers[j];
+        const dx = Math.abs(other.cx - c.cx);
+        const dy = Math.abs(other.cy - c.cy);
+        if (dy < halfH * 2 && dx < halfW * 2) {
+          if (dx >= dy) {
+            halfW = Math.min(halfW, Math.max(8.5, dx * 0.46));
+          } else {
+            halfH = Math.min(halfH, Math.max(8.5, dy * 0.46));
+          }
+        }
+      }
+
+      return toHotspot(c.opt, c.cx - halfW, c.cx + halfW, c.cy + halfH, c.cy - halfH);
     });
   }
 }
@@ -601,9 +1142,10 @@ export async function parseBookletDocument(
     overridePaperType?: PaperType;
     overrideLevel?: CurriculumLevel;
     overrideTitle?: string;
+    opsMap?: PdfOpsMap;
   }
 ): Promise<BookletData> {
-  const pages = await extractAllPages(doc);
+  const pages = await extractAllPages(doc, true, options.opsMap);
 
   const level = detectCurriculumLevel(options.overrideLevel);
   const paperType = detectPaperType(pages, options.overridePaperType);
@@ -710,9 +1252,13 @@ export async function parseBookletTriplet(
     overridePaperType?: PaperType;
     overrideLevel?: CurriculumLevel;
     overrideTitle?: string;
+    opsMap?: PdfOpsMap;
   }
 ): Promise<BookletData> {
-  const qpPages = await extractAllPages(qpDoc);
+  const isLikelyPaper1 =
+    options.overridePaperType === 'paper1' ||
+    (!options.overridePaperType && (!options.url || /paper1/i.test(options.url)));
+  const qpPages = await extractAllPages(qpDoc, isLikelyPaper1, options.opsMap);
   const msPagesExtracted = msDoc ? await extractAllPages(msDoc) : [];
   const erPagesExtracted = erDoc ? await extractAllPages(erDoc) : [];
 

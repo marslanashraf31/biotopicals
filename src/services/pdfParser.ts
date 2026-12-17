@@ -218,6 +218,7 @@ export async function parseBookletPdf(
   return parseBookletDocument(doc, {
     ...options,
     url: 'url' in source ? source.url : undefined,
+    opsMap: pdfjsLib.OPS as unknown as Record<string, number>,
   });
 }
 
@@ -247,6 +248,7 @@ export async function parseBookletTripletPdf(
     url: sources.qpUrl,
     msUrl: sources.msUrl,
     erUrl: sources.erUrl,
+    opsMap: pdfjsLib.OPS as unknown as Record<string, number>,
   });
 }
 

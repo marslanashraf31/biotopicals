@@ -74,6 +74,6 @@ export default function handler(req: VercelReq, res: ServerResponse): void {
 
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
   res.end(json);
 }

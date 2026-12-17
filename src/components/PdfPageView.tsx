@@ -424,6 +424,8 @@ export const PdfPageView: React.FC<PdfPageViewProps> = ({
                           boxClasses = 'border-[#16A34A]/80 border-dashed bg-[#DCFCE7]/30';
                         }
 
+                        const isCompactBox = hs.width < 0.095;
+
                         return (
                           <button
                             key={`hs-${anchor.questionIndex}-${hs.option}`}
@@ -437,7 +439,9 @@ export const PdfPageView: React.FC<PdfPageViewProps> = ({
                               width: `${hs.width * 100}%`,
                               height: `${hs.height * 100}%`,
                             }}
-                            className={`absolute rounded border transition-colors flex items-center justify-end pr-1.5 ${
+                            className={`absolute rounded border transition-colors flex items-center ${
+                              isCompactBox ? 'justify-center px-0.5' : 'justify-end pr-1.5'
+                            } ${
                               hotspotsInteractive
                                 ? 'pointer-events-auto cursor-pointer'
                                 : 'pointer-events-none'

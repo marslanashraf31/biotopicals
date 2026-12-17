@@ -415,7 +415,7 @@ export default function App() {
           const cached = bookletDetailCacheRef.current.get(bookletId);
           if (cached) return cached;
 
-          const resp = await fetch(`/api/booklets/${encodeURIComponent(bookletId)}`);
+          const resp = await fetch(`/api/booklets/${encodeURIComponent(bookletId)}?v=2`);
           if (!resp.ok) {
             throw new Error(`Unable to load booklet metadata (${resp.status}).`);
           }
